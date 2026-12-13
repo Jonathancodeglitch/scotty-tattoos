@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { STYLES, type StyleKey } from "@/lib/content";
 import {
-  MAX_VIDEO_MB, compressImage, deleteDesignRow, deleteFile, getSession, insertDesign, isConfigured,
-  listDesigns, publicUrl, signIn, signOut, updateDesign, uploadFile, type Design,
+  MAX_VIDEO_MB, TEAM_SETUP_MISSING, compressImage, deleteDesignRow, deleteFile, getSession, insertDesign, isConfigured, isInvited,
+  listDesigns, myRole, publicUrl, requestPasswordReset, sessionFromUrl, setPassword, signIn, signOut, signUp, updateDesign, uploadFile,
+  type Design, type Role,
 } from "@/lib/supabase";
 import SettingsPage from "./SettingsPage";
+import TeamPage from "./TeamPage";
 
 const styleName = (k: string) => STYLES.find((s) => s.key === k)?.name ?? k;
 const styleTag = (k: string) => STYLES.find((s) => s.key === k)?.tag ?? k;
@@ -30,6 +32,9 @@ const I = {
   upload: <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />,
   eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
   sliders: <><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></>,
+  users: <><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5" /><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8M18 14.8c2 .7 3.2 2.4 3.5 5.2" /></>,
+  mail: <><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 7l9 6 9-6" /></>,
+  lock: <><rect x="4" y="11" width="16" height="10" rx="2" /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></>,
   eyeOff: <><path d="M3 3l18 18" /><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.7 17.7 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.8-1.2" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
 };
 const Icon = ({ n }: { n: keyof typeof I }) => (
@@ -37,19 +42,43 @@ const Icon = ({ n }: { n: keyof typeof I }) => (
 );
 
 /* ---------------- app shell ---------------- */
+type Who = { email: string; role: Role | null; teamReady: boolean };
+
 export default function AdminApp() {
   const [ready, setReady] = useState(false);
-  const [email, setEmail] = useState<string | null>(null);
+  const [who, setWho] = useState<Who | null>(null);
+  const [mode, setMode] = useState<AuthMode>("login");
+  const [notice, setNotice] = useState("");
+
+  /** Works out the signed-in person's role. Before team.sql is run, everyone signed in is treated as an owner. */
+  const enter = useCallback(async (email: string) => {
+    try { setWho({ email, role: await myRole(), teamReady: true }); }
+    catch (x) {
+      if ((x as Error).message === TEAM_SETUP_MISSING) setWho({ email, role: "owner", teamReady: false });
+      else { signOut(); setWho(null); setNotice((x as Error).message); }
+    }
+  }, []);
 
   useEffect(() => {
     if (!isConfigured) { setReady(true); return; }
-    getSession().then((s) => { setEmail(s?.email ?? null); setReady(true); });
-  }, []);
+    (async () => {
+      const link = await sessionFromUrl().catch(() => null);
+      if (link && "error" in link) setNotice(link.error);
+      if (link && "type" in link && link.type === "recovery") { setMode("reset"); setReady(true); return; }
+      const s = await getSession();
+      if (s) await enter(s.email);
+      setReady(true);
+    })();
+  }, [enter]);
+
+  const out = () => { signOut(); setWho(null); setMode("login"); };
 
   if (!ready) return <div className="ad ad-center"><span className="ad-spin" aria-label="Loading" /></div>;
   if (!isConfigured) return <AuthShell><NotConfigured /></AuthShell>;
-  if (!email) return <AuthShell><Login onIn={setEmail} /></AuthShell>;
-  return <Dashboard email={email} onOut={() => { signOut(); setEmail(null); }} />;
+  if (mode === "reset") return <AuthShell><NewPassword onDone={async () => { const s = await getSession(); setMode("login"); if (s) await enter(s.email); }} /></AuthShell>;
+  if (!who) return <AuthShell><Auth mode={mode} setMode={(m) => { setMode(m); setNotice(""); }} notice={notice} onIn={enter} /></AuthShell>;
+  if (!who.role) return <AuthShell><NotOnTeam email={who.email} onOut={out} /></AuthShell>;
+  return <Dashboard email={who.email} role={who.role} teamReady={who.teamReady} onOut={out} />;
 }
 
 function AuthShell({ children }: { children: React.ReactNode }) {
@@ -81,41 +110,183 @@ function NotConfigured() {
   );
 }
 
-function Login({ onIn }: { onIn: (email: string) => void }) {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+function PasswordInput({ value, onChange, autoComplete, placeholder }: { value: string; onChange: (v: string) => void; autoComplete: string; placeholder: string }) {
   const [show, setShow] = useState(false);
+  return (
+    <span className="ad-pw">
+      <input type={show ? "text" : "password"} autoComplete={autoComplete} required minLength={autoComplete === "new-password" ? 8 : undefined} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+      <button type="button" className="ad-eye" onClick={() => setShow((v) => !v)} aria-label={show ? "Hide password" : "Show password"} aria-pressed={show} title={show ? "Hide password" : "Show password"}>
+        <Icon n={show ? "eyeOff" : "eye"} />
+      </button>
+    </span>
+  );
+}
+
+/** How strong a new password is, from 0 to 3, with a short label. */
+function strength(pw: string): [number, string] {
+  if (pw.length < 8) return [0, pw ? "Too short" : ""];
+  const kinds = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((r) => r.test(pw)).length;
+  if (pw.length >= 12 && kinds >= 3) return [3, "Strong"];
+  if (kinds >= 2) return [2, "Good"];
+  return [1, "Weak"];
+}
+
+function NewPasswordFields({ pw, setPw, pw2, setPw2 }: { pw: string; setPw: (v: string) => void; pw2: string; setPw2: (v: string) => void }) {
+  const [lvl, label] = strength(pw);
+  return (
+    <>
+      <label className="ad-field">
+        <span>Password <em>at least 8 characters</em></span>
+        <PasswordInput value={pw} onChange={setPw} autoComplete="new-password" placeholder="Create a password" />
+        {pw && <span className={`ad-meter l${lvl}`} aria-live="polite"><i /><i /><i /><b>{label}</b></span>}
+      </label>
+      <label className="ad-field">
+        <span>Confirm password</span>
+        <PasswordInput value={pw2} onChange={setPw2} autoComplete="new-password" placeholder="Type it again" />
+      </label>
+    </>
+  );
+}
+
+type AuthMode = "login" | "create" | "forgot" | "reset";
+
+const friendly = (m: string) =>
+  /invalid login credentials/i.test(m) ? "Wrong email or password."
+  : /email not confirmed/i.test(m) ? "Please confirm your email first. Check your inbox for the link."
+  : /already registered|already been registered/i.test(m) ? "This email already has a password. Log in instead, or use Forgot password."
+  : /rate limit/i.test(m) ? "Too many attempts. Please wait a few minutes and try again."
+  : /signups not allowed/i.test(m) ? "New passwords are switched off in Supabase. Turn on \"Allow new users to sign up\" (see ADMIN-SETUP.md)."
+  : m;
+
+function Auth({ mode, setMode, notice, onIn }: { mode: AuthMode; setMode: (m: AuthMode) => void; notice: string; onIn: (email: string) => Promise<void> }) {
+  const [email, setEmail] = useState("");
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
+  const [sent, setSent] = useState<"" | "confirm" | "reset">("");
+
+  const go = (m: AuthMode) => { setErr(""); setSent(""); setPw(""); setPw2(""); setMode(m); };
+  const run = async (fn: () => Promise<void>) => {
+    setBusy(true); setErr("");
+    try { await fn(); } catch (x) { setErr(friendly((x as Error).message)); } finally { setBusy(false); }
+  };
+
+  if (sent) {
+    return (
+      <div className="ad-auth-box">
+        <span className="ad-auth-ico"><Icon n="mail" /></span>
+        <h1>Check your email</h1>
+        <p className="ad-sub">
+          {sent === "confirm"
+            ? <>We sent a confirmation link to <b>{email}</b>. Open it on this device to finish setting up your login.</>
+            : <>If <b>{email}</b> is on the team, a link to reset your password is on its way. Open it on this device.</>}
+        </p>
+        <button type="button" className="ad-btn ghost block" onClick={() => go("login")}>Back to log in</button>
+      </div>
+    );
+  }
+
+  const emailField = (
+    <label className="ad-field">
+      <span>Email</span>
+      <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
+    </label>
+  );
+
+  if (mode === "create") {
+    return (
+      <div className="ad-auth-box">
+        <h1>Create your password</h1>
+        <p className="ad-sub">For people Scotty has added to the team. Use the email he added.</p>
+        <form onSubmit={(e) => {
+          e.preventDefault();
+          if (pw !== pw2) { setErr("The two passwords don't match."); return; }
+          run(async () => {
+            const addr = email.trim().toLowerCase();
+            const invited = await isInvited(addr).catch((x) => ((x as Error).message === TEAM_SETUP_MISSING ? true : Promise.reject(x)));
+            if (!invited) throw new Error("This email isn't on the team yet. Ask Scotty to add it in the admin under Team, then try again.");
+            if ((await signUp(addr, pw)) === "confirm") setSent("confirm");
+            else await onIn(addr);
+          });
+        }}>
+          {emailField}
+          <NewPasswordFields pw={pw} setPw={setPw} pw2={pw2} setPw2={setPw2} />
+          {err && <p className="ad-err" role="alert">{err}</p>}
+          <button className="ad-btn primary block" disabled={busy}>{busy && <span className="ad-spin sm" />}{busy ? "Creating…" : "Create password and log in"}</button>
+        </form>
+        <p className="ad-switch">Already have a password? <button type="button" className="ad-link" onClick={() => go("login")}>Log in</button></p>
+      </div>
+    );
+  }
+
+  if (mode === "forgot") {
+    return (
+      <div className="ad-auth-box">
+        <h1>Reset password</h1>
+        <p className="ad-sub">Enter your email and we'll send you a link to choose a new password.</p>
+        <form onSubmit={(e) => { e.preventDefault(); run(async () => { await requestPasswordReset(email.trim().toLowerCase()); setSent("reset"); }); }}>
+          {emailField}
+          {err && <p className="ad-err" role="alert">{err}</p>}
+          <button className="ad-btn primary block" disabled={busy}>{busy && <span className="ad-spin sm" />}{busy ? "Sending…" : "Send reset link"}</button>
+        </form>
+        <p className="ad-switch"><button type="button" className="ad-link" onClick={() => go("login")}>&larr; Back to log in</button></p>
+      </div>
+    );
+  }
+
   return (
     <div className="ad-auth-box">
       <h1>Welcome back</h1>
       <p className="ad-sub">Log in to manage the tattoos in your Designs section.</p>
-      <form
-        onSubmit={async (e) => {
-          e.preventDefault();
-          setBusy(true); setErr("");
-          try { const s = await signIn(email.trim(), password); onIn(s.email); }
-          catch (x) { setErr((x as Error).message === "Invalid login credentials" ? "Wrong email or password." : (x as Error).message); }
-          finally { setBusy(false); }
-        }}
-      >
+      {notice && <p className="ad-err" role="alert">{notice}</p>}
+      <form onSubmit={(e) => { e.preventDefault(); run(async () => { const s = await signIn(email.trim(), pw); await onIn(s.email); }); }}>
+        {emailField}
         <label className="ad-field">
-          <span>Email</span>
-          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@example.com" />
-        </label>
-        <label className="ad-field">
-          <span>Password</span>
-          <span className="ad-pw">
-            <input type={show ? "text" : "password"} autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} placeholder="Your password" />
-            <button type="button" className="ad-eye" onClick={() => setShow((v) => !v)} aria-label={show ? "Hide password" : "Show password"} aria-pressed={show} title={show ? "Hide password" : "Show password"}>
-              <Icon n={show ? "eyeOff" : "eye"} />
-            </button>
-          </span>
+          <span className="ad-field-row">Password <button type="button" className="ad-link quiet" onClick={() => go("forgot")}>Forgot password?</button></span>
+          <PasswordInput value={pw} onChange={setPw} autoComplete="current-password" placeholder="Your password" />
         </label>
         {err && <p className="ad-err" role="alert">{err}</p>}
         <button className="ad-btn primary block" disabled={busy}>{busy && <span className="ad-spin sm" />}{busy ? "Logging in…" : "Log in"}</button>
       </form>
+      <div className="ad-first">
+        <span>New to the team?</span>
+        <button type="button" className="ad-btn ghost block" onClick={() => go("create")}>Create your password</button>
+      </div>
+    </div>
+  );
+}
+
+function NewPassword({ onDone }: { onDone: () => Promise<void> }) {
+  const [pw, setPw] = useState("");
+  const [pw2, setPw2] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  return (
+    <div className="ad-auth-box">
+      <h1>Choose a new password</h1>
+      <p className="ad-sub">You'll use it to log in from now on.</p>
+      <form onSubmit={async (e) => {
+        e.preventDefault();
+        if (pw !== pw2) { setErr("The two passwords don't match."); return; }
+        setBusy(true); setErr("");
+        try { await setPassword(pw); await onDone(); } catch (x) { setErr(friendly((x as Error).message)); } finally { setBusy(false); }
+      }}>
+        <NewPasswordFields pw={pw} setPw={setPw} pw2={pw2} setPw2={setPw2} />
+        {err && <p className="ad-err" role="alert">{err}</p>}
+        <button className="ad-btn primary block" disabled={busy}>{busy && <span className="ad-spin sm" />}{busy ? "Saving…" : "Save password"}</button>
+      </form>
+    </div>
+  );
+}
+
+function NotOnTeam({ email, onOut }: { email: string; onOut: () => void }) {
+  return (
+    <div className="ad-auth-box">
+      <span className="ad-auth-ico"><Icon n="lock" /></span>
+      <h1>Not on the team yet</h1>
+      <p className="ad-sub">You're logged in as <b>{email}</b>, but this email hasn't been added to the admin. Ask Scotty to add it under Team, then log in again.</p>
+      <button type="button" className="ad-btn ghost block" onClick={onOut}>Log out</button>
     </div>
   );
 }
@@ -123,20 +294,24 @@ function Login({ onIn }: { onIn: (email: string) => void }) {
 /* ---------------- dashboard ---------------- */
 type Panel = { mode: "add" } | { mode: "edit"; d: Design } | null;
 
-function Dashboard({ email, onOut }: { email: string; onOut: () => void }) {
+function Dashboard({ email, role, teamReady, onOut }: { email: string; role: Role; teamReady: boolean; onOut: () => void }) {
   const [items, setItems] = useState<Design[] | null>(null);
   const [err, setErr] = useState("");
   const [toast, setToast] = useState("");
   const [filter, setFilter] = useState<StyleKey | "all">("all");
   const [q, setQ] = useState("");
   const [panel, setPanel] = useState<Panel>(null);
-  const [page, setPage] = useState<"gallery" | "settings">("gallery");
+  const [page, setPage] = useState<"gallery" | "settings" | "team">("gallery");
+  const isOwner = role === "owner";
   useEffect(() => {
-    const sync = () => setPage(window.location.hash === "#settings" ? "settings" : "gallery");
+    const sync = () => {
+      const h = window.location.hash;
+      setPage(isOwner && h === "#settings" ? "settings" : isOwner && h === "#team" ? "team" : "gallery");
+    };
     sync();
     window.addEventListener("hashchange", sync);
     return () => window.removeEventListener("hashchange", sync);
-  }, []);
+  }, [isOwner]);
 
   const load = useCallback(() => listDesigns().then(setItems).catch((x) => setErr((x as Error).message)), []);
   useEffect(() => { load(); }, [load]);
@@ -190,18 +365,21 @@ function Dashboard({ email, onOut }: { email: string; onOut: () => void }) {
         <a className="ad-logo" href="/"><span className="bl">Scotty</span><small>Admin</small></a>
         <nav className="ad-nav" aria-label="Admin">
           <a className={page === "gallery" ? "on" : ""} href="#gallery" aria-current={page === "gallery" ? "page" : undefined}><Icon n="grid" /><span>Gallery</span></a>
-          <a className={page === "settings" ? "on" : ""} href="#settings" aria-current={page === "settings" ? "page" : undefined}><Icon n="sliders" /><span>Site settings</span></a>
+          {isOwner && <a className={page === "settings" ? "on" : ""} href="#settings" aria-current={page === "settings" ? "page" : undefined}><Icon n="sliders" /><span>Site settings</span></a>}
+          {isOwner && <a className={page === "team" ? "on" : ""} href="#team" aria-current={page === "team" ? "page" : undefined}><Icon n="users" /><span>Team</span></a>}
           <a href="/#designs" target="_blank" rel="noopener noreferrer"><Icon n="globe" /><span>View website</span></a>
         </nav>
         <div className="ad-me">
           <span className="ad-avatar" aria-hidden="true">{email.slice(0, 1).toUpperCase()}</span>
-          <span className="ad-me-mail" title={email}>{email}</span>
+          <span className="ad-me-txt"><span className="ad-me-mail" title={email}>{email}</span><small>{isOwner ? "Owner" : "Editor"}</small></span>
           <button type="button" className="ad-icon-btn" onClick={onOut} aria-label="Log out" title="Log out"><Icon n="out" /></button>
         </div>
       </aside>
 
       {page === "settings" ? (
         <main className="ad-main"><SettingsPage onExpired={onOut} /></main>
+      ) : page === "team" ? (
+        <main className="ad-main"><TeamPage me={email} ready={teamReady} onExpired={onOut} /></main>
       ) : (
       <main className="ad-main" id="gallery">
         <header className="ad-head">
@@ -243,7 +421,7 @@ function Dashboard({ email, onOut }: { email: string; onOut: () => void }) {
           <div className="ad-empty">
             <span className="ad-empty-ico"><Icon n="upload" /></span>
             <h2>Add your first tattoo</h2>
-            <p>Until you do, the website shows the sample sketches.</p>
+            <p>Until you do, the website shows “New work coming soon”.</p>
             <button type="button" className="ad-btn primary" onClick={() => setPanel({ mode: "add" })}><Icon n="plus" />Add tattoo</button>
           </div>
         ) : shown.length === 0 ? (

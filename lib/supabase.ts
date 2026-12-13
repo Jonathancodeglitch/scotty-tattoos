@@ -189,3 +189,119 @@ export async function saveSettings(value: SiteSettings) {
     throw new Error(data?.message ? `Could not save (${data.message})` : "Could not save the settings");
   }
 }
+
+/* ---------------- first-time password, forgot password ---------------- */
+const adminUrl = () => `${window.location.origin}/admin/`;
+
+/** Creates a login for an invited email. Returns "in" when signed in straight away, "confirm" when Supabase emails a confirmation link first. */
+export async function signUp(email: string, password: string): Promise<"in" | "confirm"> {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/signup?redirect_to=${encodeURIComponent(adminUrl())}`, {
+    method: "POST",
+    headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error_description || data.msg || data.message || "Could not create your password");
+  if (!data.access_token) return "confirm";
+  saveSession({
+    access_token: data.access_token,
+    refresh_token: data.refresh_token,
+    expires_at: Math.floor(Date.now() / 1000) + (data.expires_in || 3600),
+    email: data.user?.email || email,
+  });
+  return "in";
+}
+
+/** Emails a "reset your password" link that comes back to /admin. */
+export async function requestPasswordReset(email: string) {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/recover?redirect_to=${encodeURIComponent(adminUrl())}`, {
+    method: "POST",
+    headers: { apikey: SUPABASE_KEY, "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error_description || data.msg || data.message || "Could not send the email");
+  }
+}
+
+/** Signs in from a link in a Supabase email (#access_token=...). Returns the link type, e.g. "recovery". */
+export async function sessionFromUrl(): Promise<{ type: string } | { error: string } | null> {
+  const h = new URLSearchParams(window.location.hash.slice(1));
+  const clear = () => history.replaceState(null, "", window.location.pathname + window.location.search);
+  if (h.get("error_description")) { clear(); return { error: h.get("error_description")!.replace(/\+/g, " ") }; }
+  const token = h.get("access_token");
+  if (!token) return null;
+  clear();
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, { headers: { apikey: SUPABASE_KEY, Authorization: `Bearer ${token}` } });
+  if (!res.ok) return { error: "That link has expired. Please ask for a new one." };
+  const user = await res.json();
+  saveSession({
+    access_token: token,
+    refresh_token: h.get("refresh_token") || "",
+    expires_at: Number(h.get("expires_at")) || Math.floor(Date.now() / 1000) + Number(h.get("expires_in") || 3600),
+    email: user.email || "",
+  });
+  return { type: h.get("type") || "" };
+}
+
+export async function setPassword(password: string) {
+  const res = await fetch(`${SUPABASE_URL}/auth/v1/user`, {
+    method: "PUT",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    throw new Error(data.error_description || data.msg || data.message || "Could not save your password");
+  }
+}
+
+/* ---------------- team ---------------- */
+export type Role = "owner" | "editor";
+export type Member = { email: string; role: Role; added_at: string; joined: boolean; last_sign_in_at: string | null };
+
+/** Thrown when the team part of setup.sql hasn't been run yet. */
+export const TEAM_SETUP_MISSING = "TEAM_SETUP_MISSING";
+
+async function rpc<T>(name: string, args: object = {}, signedIn = true): Promise<T> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: { ...(signedIn ? await authHeaders() : { apikey: SUPABASE_KEY }), "Content-Type": "application/json" },
+    body: JSON.stringify(args),
+  });
+  const data = await res.json().catch(() => null);
+  if (!res.ok) {
+    const msg: string = data?.message || `error ${res.status}`;
+    if (res.status === 404 || /Could not find the function|does not exist/i.test(msg)) throw new Error(TEAM_SETUP_MISSING);
+    throw new Error(msg);
+  }
+  return data as T;
+}
+
+/** The signed-in person's role, or null if their email isn't on the team. */
+export const myRole = () => rpc<Role | null>("my_role");
+/** Whether an email has been added to the team (used before creating a password). */
+export const isInvited = (email: string) => rpc<boolean>("is_invited", { check_email: email }, false);
+export const listTeam = () => rpc<Member[]>("team_members");
+
+async function adminsRest(method: string, query: string, body?: object) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/admins${query}`, {
+    method,
+    headers: { ...(await authHeaders()), "Content-Type": "application/json", Prefer: "return=representation" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => null);
+  // The database silently skips rows a person isn't allowed to change, so an empty result means "not allowed".
+  if (res.ok && method !== "POST" && Array.isArray(data) && data.length === 0) throw new Error("Only an owner can change the team, and you can't change your own role.");
+  if (!res.ok) {
+    const msg: string = data?.message || "";
+    if (/duplicate key/i.test(msg)) throw new Error("That email is already on the team.");
+    if (/row-level security|permission denied/i.test(msg)) throw new Error("Only an owner can change the team.");
+    throw new Error(msg || "Could not save the change");
+  }
+}
+
+export const addMember = (email: string, role: Role) => adminsRest("POST", "", { email: email.trim().toLowerCase(), role });
+export const updateMember = (email: string, role: Role) => adminsRest("PATCH", `?email=eq.${encodeURIComponent(email)}`, { role });
+export const removeMember = (email: string) => adminsRest("DELETE", `?email=eq.${encodeURIComponent(email)}`);

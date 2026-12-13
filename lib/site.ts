@@ -1,6 +1,8 @@
 // Central place for Scotty's details. Change a value here and it updates everywhere on the site.
 
-export const SITE_URL = "https://scottytattoos.com"; // TODO: change to the real domain once you have it
+// The live address, used for link previews (WhatsApp, Instagram), the sitemap and Google.
+// Set NEXT_PUBLIC_SITE_URL on Vercel when you get your own domain, e.g. https://scottytattoos.com
+export const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL || "https://scotty-tattoos.vercel.app").replace(/\/$/, "");
 
 export const WHATSAPP_NUMBER = "2347058104151"; // international format, no "+" or spaces
 export const WHATSAPP_DISPLAY = "+234 705 810 4151";
@@ -24,7 +26,8 @@ export const LOCATION = {
   city: "Benin City",
   region: "Edo State",
   country: "Nigeria",
-  mapsUrl: "https://www.google.com/maps/search/?api=1&query=Benin+City%2C+Edo+State%2C+Nigeria",
+  // Studio: 18 Ugbor Village Road, before NIPCO Filling Station, GRA, Benin City
+  mapsUrl: "https://www.google.com/maps/search/?api=1&query=18+Ugbor+Village+Road%2C+GRA%2C+Benin+City%2C+Edo+State%2C+Nigeria",
 };
 
 export const MIN_PRICE_NGN = 60000;

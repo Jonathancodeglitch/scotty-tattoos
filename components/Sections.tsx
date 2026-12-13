@@ -298,7 +298,7 @@ export function Booking() {
               <div><dt>TikTok</dt><dd><a href={SOCIALS.tiktok.url} target="_blank" rel="noopener noreferrer">{SOCIALS.tiktok.handle}</a></dd></div>
               <div><dt>Facebook</dt><dd><a href={SOCIALS.facebook.url} target="_blank" rel="noopener noreferrer">{SOCIALS.facebook.handle}</a></dd></div>
             </dl>
-            <a className="map" href={LOCATION.mapsUrl} target="_blank" rel="noopener noreferrer" aria-label="Open Benin City in Google Maps">
+            <a className="map" href={LOCATION.mapsUrl} target="_blank" rel="noopener noreferrer" aria-label="Open the studio location in Google Maps">
               <div className="pin" /><span>{LOCATION.city}</span>
             </a>
             <Socials />
