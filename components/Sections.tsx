@@ -1,6 +1,9 @@
-import Image from "next/image";
-import { AFTERCARE, FAQS, REVIEWS, SHOW_REVIEWS, STYLES } from "@/lib/content";
-import { DEPOSIT_PERCENT, LOCATION, MIN_PRICE_NGN, NAV_LINKS, SOCIALS, WHATSAPP_DISPLAY, whatsappLink } from "@/lib/site";
+"use client";
+
+import { STYLES } from "@/lib/content";
+import { LOCATION, NAV_LINKS } from "@/lib/site";
+import { waLink } from "@/lib/siteSettings";
+import { useSettings } from "@/lib/useSettings";
 import BookButton, { Naira } from "./BookButton";
 import Socials from "./Socials";
 import { WhatsAppIcon } from "./icons";
@@ -104,6 +107,7 @@ export function Pull() {
 }
 
 export function Process() {
+  const DEPOSIT_PERCENT = useSettings().pricing.deposit;
   const steps = [
     { n: "01", t: "Consult", p: "Tell me your idea, the placement and the size. Send references, photos or just a feeling. A short chat in the studio or online.", s: "20–30 min · free" },
     { n: "02", t: "Sketch", p: `I draw your design by hand, built around your body and your story. A ${DEPOSIT_PERCENT}% deposit secures your spot in the book.`, s: "1–2 weeks" },
@@ -133,33 +137,31 @@ export function Process() {
 }
 
 export function About() {
+  const { about } = useSettings();
   return (
     <section className="about" id="about">
       <div className="wrap">
         <div className="portrait">
-          {/* To use a real photo: put it in /public (e.g. /public/scotty.jpg) and replace the .ph block with
-              <Image src="/scotty.jpg" alt="Scotty at work" fill className="portrait-photo" /> */}
-          <div className="ph">
-            <svg viewBox="0 0 64 64" fill="none" stroke="#555" strokeWidth="2.5" aria-hidden="true">
-              <rect x="6" y="14" width="52" height="38" rx="3" /><circle cx="32" cy="33" r="10" /><path d="M22 14l4-6h12l4 6" />
-            </svg>
-            Photo of me at work
-          </div>
+          {about.photo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img className="portrait-photo" src={about.photo} alt="Scotty at work" loading="lazy" />
+          ) : (
+            <div className="ph">
+              <svg viewBox="0 0 64 64" fill="none" stroke="#555" strokeWidth="2.5" aria-hidden="true">
+                <rect x="6" y="14" width="52" height="38" rx="3" /><circle cx="32" cy="33" r="10" /><path d="M22 14l4-6h12l4 6" />
+              </svg>
+              Photo of me at work
+            </div>
+          )}
           <div className="frame" />
           <div className="sig bl">Scotty</div>
         </div>
         <div>
           <div className="eyebrow">Hey, I&rsquo;m Scotty</div>
           <h2>That&rsquo;s my hand<br />on the logo</h2>
-          <p>I&rsquo;ve been drawing since before I could hold a tattoo machine. After more than a decade tattooing, I opened my own studio with one rule: every client gets an original drawing.</p>
-          <p>I specialise in black &amp; grey realism, fine line, lettering &amp; script and cover-ups, so whatever your idea is, I&rsquo;ll draw it in the style that suits it best.</p>
-          <blockquote>&ldquo;I don&rsquo;t sell tattoos off a wall. I draw your story, then I put it on you.&rdquo;</blockquote>
-          <ul>
-            <li>Licensed &amp; fully insured</li>
-            <li>Private, appointment-only studio</li>
-            <li>Available for travel</li>
-            <li>Cover-ups &amp; rework welcome</li>
-          </ul>
+          {about.paragraphs.filter(Boolean).map((p, i) => <p key={i}>{p}</p>)}
+          {about.quote && <blockquote>&ldquo;{about.quote}&rdquo;</blockquote>}
+          {about.highlights.length > 0 && <ul>{about.highlights.filter(Boolean).map((h, i) => <li key={i}>{h}</li>)}</ul>}
         </div>
       </div>
     </section>
@@ -167,6 +169,7 @@ export function About() {
 }
 
 export function Pricing() {
+  const { minPrice: MIN_PRICE_NGN, deposit: DEPOSIT_PERCENT } = useSettings().pricing;
   const factors = [
     { t: "Size", p: "Bigger pieces take more time in the chair, so they cost more." },
     { t: "Design", p: "Detail, shading and how complex the drawing is." },
@@ -202,6 +205,7 @@ export function Pricing() {
 }
 
 export function Faq() {
+  const st = useSettings();
   return (
     <section className="faq" id="faq">
       <div className="wrap">
@@ -209,16 +213,16 @@ export function Faq() {
           <div className="eyebrow">Good to know</div>
           <h2>Questions,<br />answered</h2>
           <p className="faq-sub">
-            Can&rsquo;t find what you need? <a href={whatsappLink("Hi Scotty! I have a question:")} target="_blank" rel="noopener noreferrer">Send me a message on WhatsApp</a> and I&rsquo;ll get back to you.
+            Can&rsquo;t find what you need? <a href={waLink(st, "Hi Scotty! I have a question:")} target="_blank" rel="noopener noreferrer">Send me a message on WhatsApp</a> and I&rsquo;ll get back to you.
           </p>
           <div className="care" id="aftercare">
-            <h3>Aftercare in 4 steps</h3>
-            <ol>{AFTERCARE.map((a) => <li key={a}>{a}</li>)}</ol>
+            <h3>Aftercare in {st.aftercare.length} steps</h3>
+            <ol>{st.aftercare.map((a, i) => <li key={i}>{a}</li>)}</ol>
           </div>
         </div>
         <div>
-          {FAQS.map((f, i) => (
-            <details className="qa" key={f.q} open={i === 0}>
+          {st.faqs.map((f, i) => (
+            <details className="qa" key={i} open={i === 0}>
               <summary><h3>{f.q}</h3></summary>
               <p>{f.a}</p>
             </details>
@@ -230,7 +234,8 @@ export function Faq() {
 }
 
 export function Reviews() {
-  if (!SHOW_REVIEWS) return null;
+  const { reviews } = useSettings();
+  if (!reviews.show || reviews.items.length === 0) return null;
   return (
     <section className="reviews">
       <div className="wrap">
@@ -239,8 +244,8 @@ export function Reviews() {
           <p>What clients say after their session.</p>
         </div>
         <div className="grid">
-          {REVIEWS.map((r) => (
-            <blockquote className="rev" key={r.name}>
+          {reviews.items.map((r, i) => (
+            <blockquote className="rev" key={i}>
               <div className="stars" aria-label="5 out of 5 stars">&#9733;&#9733;&#9733;&#9733;&#9733;</div>
               <p>&ldquo;{r.quote}&rdquo;</p>
               <b>{r.name}</b>
@@ -254,6 +259,9 @@ export function Reviews() {
 }
 
 export function Booking() {
+  const st = useSettings();
+  const { minPrice: MIN_PRICE_NGN, deposit: DEPOSIT_PERCENT } = st.pricing;
+  const SOCIALS = st.socials;
   return (
     <section className="booking" id="book">
       <div className="wrap">
@@ -277,7 +285,7 @@ export function Booking() {
             <li><b>4</b>Any reference photos</li>
           </ol>
           <BookButton icon />
-          <span className="wa-num">Opens a chat with me on WhatsApp &middot; {WHATSAPP_DISPLAY}</span>
+          <span className="wa-num">Opens a chat with me on WhatsApp &middot; {st.whatsapp.display}</span>
         </div>
         <aside>
           <div className="info">
@@ -285,7 +293,7 @@ export function Booking() {
             <dl>
               <div><dt>Location</dt><dd>{LOCATION.city}, {LOCATION.region}, {LOCATION.country}<br />Available for travel</dd></div>
               <div><dt>Bookings</dt><dd>Strictly by appointment<br />{DEPOSIT_PERCENT}% deposit required</dd></div>
-              <div><dt>WhatsApp</dt><dd><a href={whatsappLink()} target="_blank" rel="noopener noreferrer">{WHATSAPP_DISPLAY}</a></dd></div>
+              <div><dt>WhatsApp</dt><dd><a href={waLink(st)} target="_blank" rel="noopener noreferrer">{st.whatsapp.display}</a></dd></div>
               <div><dt>Instagram</dt><dd><a href={SOCIALS.instagram.url} target="_blank" rel="noopener noreferrer">{SOCIALS.instagram.handle}</a></dd></div>
               <div><dt>TikTok</dt><dd><a href={SOCIALS.tiktok.url} target="_blank" rel="noopener noreferrer">{SOCIALS.tiktok.handle}</a></dd></div>
               <div><dt>Facebook</dt><dd><a href={SOCIALS.facebook.url} target="_blank" rel="noopener noreferrer">{SOCIALS.facebook.handle}</a></dd></div>
@@ -303,6 +311,8 @@ export function Booking() {
 }
 
 export function Footer() {
+  const st = useSettings();
+  const DEPOSIT_PERCENT = st.pricing.deposit;
   return (
     <footer>
       <div className="wrap">
@@ -314,13 +324,13 @@ export function Footer() {
           <div>
             <h4>Find me</h4>
             <p>{LOCATION.city}, {LOCATION.country}<br />Available for travel<br />
-              <a className="f-wa" href={whatsappLink()} target="_blank" rel="noopener noreferrer" aria-label="Chat with Scotty on WhatsApp" title="Chat on WhatsApp"><WhatsAppIcon /></a></p>
+              <a className="f-wa" href={waLink(st)} target="_blank" rel="noopener noreferrer" aria-label="Chat with Scotty on WhatsApp" title="Chat on WhatsApp"><WhatsAppIcon /></a></p>
           </div>
           <div>
             <h4>Studio</h4>
             <ul>
-              {NAV_LINKS.map((l) => <li key={l.href}><a href={l.href}>{l.label}</a></li>)}
-              <li><a href="#aftercare">Aftercare</a></li>
+              {NAV_LINKS.map((l) => <li key={l.href}><a href={`/${l.href}`}>{l.label}</a></li>)}
+              <li><a href="/#aftercare">Aftercare</a></li>
             </ul>
           </div>
           <div>

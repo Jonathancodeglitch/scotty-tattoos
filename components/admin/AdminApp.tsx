@@ -6,6 +6,7 @@ import {
   MAX_VIDEO_MB, compressImage, deleteDesignRow, deleteFile, getSession, insertDesign, isConfigured,
   listDesigns, publicUrl, signIn, signOut, updateDesign, uploadFile, type Design,
 } from "@/lib/supabase";
+import SettingsPage from "./SettingsPage";
 
 const styleName = (k: string) => STYLES.find((s) => s.key === k)?.name ?? k;
 const styleTag = (k: string) => STYLES.find((s) => s.key === k)?.tag ?? k;
@@ -28,6 +29,7 @@ const I = {
   close: <path d="M6 6l12 12M18 6L6 18" />,
   upload: <path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" />,
   eye: <><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" /><circle cx="12" cy="12" r="3" /></>,
+  sliders: <><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></>,
   eyeOff: <><path d="M3 3l18 18" /><path d="M10.6 5.1A10.4 10.4 0 0 1 12 5c6.5 0 10 7 10 7a17.7 17.7 0 0 1-3.2 4.1M6.6 6.6C3.8 8.4 2 12 2 12s3.5 7 10 7c1.8 0 3.4-.5 4.8-1.2" /><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2" /></>,
 };
 const Icon = ({ n }: { n: keyof typeof I }) => (
@@ -128,6 +130,13 @@ function Dashboard({ email, onOut }: { email: string; onOut: () => void }) {
   const [filter, setFilter] = useState<StyleKey | "all">("all");
   const [q, setQ] = useState("");
   const [panel, setPanel] = useState<Panel>(null);
+  const [page, setPage] = useState<"gallery" | "settings">("gallery");
+  useEffect(() => {
+    const sync = () => setPage(window.location.hash === "#settings" ? "settings" : "gallery");
+    sync();
+    window.addEventListener("hashchange", sync);
+    return () => window.removeEventListener("hashchange", sync);
+  }, []);
 
   const load = useCallback(() => listDesigns().then(setItems).catch((x) => setErr((x as Error).message)), []);
   useEffect(() => { load(); }, [load]);
@@ -180,7 +189,8 @@ function Dashboard({ email, onOut }: { email: string; onOut: () => void }) {
       <aside className="ad-side">
         <a className="ad-logo" href="/"><span className="bl">Scotty</span><small>Admin</small></a>
         <nav className="ad-nav" aria-label="Admin">
-          <a className="on" href="#gallery"><Icon n="grid" /><span>Gallery</span></a>
+          <a className={page === "gallery" ? "on" : ""} href="#gallery" aria-current={page === "gallery" ? "page" : undefined}><Icon n="grid" /><span>Gallery</span></a>
+          <a className={page === "settings" ? "on" : ""} href="#settings" aria-current={page === "settings" ? "page" : undefined}><Icon n="sliders" /><span>Site settings</span></a>
           <a href="/#designs" target="_blank" rel="noopener noreferrer"><Icon n="globe" /><span>View website</span></a>
         </nav>
         <div className="ad-me">
@@ -190,6 +200,9 @@ function Dashboard({ email, onOut }: { email: string; onOut: () => void }) {
         </div>
       </aside>
 
+      {page === "settings" ? (
+        <main className="ad-main"><SettingsPage onExpired={onOut} /></main>
+      ) : (
       <main className="ad-main" id="gallery">
         <header className="ad-head">
           <div>
@@ -247,6 +260,7 @@ function Dashboard({ email, onOut }: { email: string; onOut: () => void }) {
           </ul>
         )}
       </main>
+      )}
 
       {panel && (
         <Drawer

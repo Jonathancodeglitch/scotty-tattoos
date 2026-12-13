@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { LOCATION, NAV_LINKS } from "@/lib/site";
+import { NAV_LINKS } from "@/lib/site";
+import { useSettings } from "@/lib/useSettings";
 import BookButton from "./BookButton";
 import Socials from "./Socials";
 
 export default function Header() {
   const [open, setOpen] = useState(false);
+  const { topbar } = useSettings();
 
   useEffect(() => {
     document.body.style.overflow = open ? "hidden" : "";
@@ -16,13 +18,16 @@ export default function Header() {
   }, [open]);
 
   return (
+    <>
+    {topbar.notice.trim() && <div className="notice-bar" role="status">{topbar.notice}</div>}
     <header className="site-header">
       <div className="util">
         <div className="wrap">
           <span>
-            <b>{LOCATION.city}, {LOCATION.country}</b>
-            <span className="dot">&#9670;</span>Strictly by appointment
-            <span className="dot">&#9670;</span>Available for travel
+            <b>{topbar.location}</b>
+            {topbar.notes.filter(Boolean).map((n, i) => (
+              <span key={i}><span className="dot">&#9670;</span>{n}</span>
+            ))}
           </span>
           <span>
             <Socials className="ui" />
@@ -61,9 +66,10 @@ export default function Header() {
           </ul>
           <BookButton icon className="mm-book" />
           <Socials className="socials mm-socials" />
-          <p className="mm-note">{LOCATION.city} &middot; Strictly by appointment &middot; Available for travel</p>
+          <p className="mm-note">{[topbar.location, ...topbar.notes].filter(Boolean).join(" · ")}</p>
         </div>
       </nav>
     </header>
+    </>
   );
 }

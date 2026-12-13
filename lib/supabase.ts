@@ -8,6 +8,7 @@
 // Both are safe to be public: the database rules in setup.sql only let the logged-in admin change anything.
 
 import type { StyleKey } from "./content";
+import type { SiteSettings } from "./siteSettings";
 
 export const SUPABASE_URL = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(/\/$/, "");
 export const SUPABASE_KEY = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
@@ -162,4 +163,29 @@ export async function compressImage(file: File, max = 1600, quality = 0.85): Pro
   canvas.getContext("2d")!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, "image/jpeg", quality));
   return blob && blob.size < file.size ? blob : file;
+}
+
+/* ---------------- site settings (one row, key = "site") ---------------- */
+export async function getSettings(): Promise<Partial<SiteSettings> | null> {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/site_settings?key=eq.site&select=value`, { headers: { apikey: SUPABASE_KEY }, cache: "no-store" });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    const msg: string = data?.message || `error ${res.status}`;
+    if (/site_settings|does not exist|Could not find the table/i.test(msg)) throw new Error("SETTINGS_TABLE_MISSING");
+    throw new Error(msg);
+  }
+  const rows = await res.json();
+  return rows[0]?.value ?? null;
+}
+
+export async function saveSettings(value: SiteSettings) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/site_settings`, {
+    method: "POST",
+    headers: { ...(await authHeaders()), "Content-Type": "application/json", Prefer: "resolution=merge-duplicates,return=minimal" },
+    body: JSON.stringify({ key: "site", value, updated_at: new Date().toISOString() }),
+  });
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    throw new Error(data?.message ? `Could not save (${data.message})` : "Could not save the settings");
+  }
 }

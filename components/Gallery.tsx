@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { STYLES, type StyleKey } from "@/lib/content";
 import { useDesigns } from "@/lib/useDesigns";
+import { useSettings } from "@/lib/useSettings";
 import Sketch from "./Sketch";
 
 /** How many pieces the homepage shows; the rest are on /gallery. */
@@ -30,7 +31,9 @@ export default function Gallery() {
     return () => window.removeEventListener("scotty:filter", onFilter);
   }, []);
 
-  const { items: all } = useDesigns();
+  const { items: all, loaded } = useDesigns();
+  const instagram = useSettings().socials.instagram;
+  const empty = loaded && all.length === 0;
   const items = (filter === "all" ? all : all.filter((g) => g.style === filter)).slice(0, HOME_LIMIT);
   const tagFor = (k: StyleKey) => STYLES.find((s) => s.key === k)?.tag ?? "";
 
@@ -44,6 +47,13 @@ export default function Gallery() {
           </div>
           <p>A few of my recent custom designs. Each one was drawn from scratch after a consultation, then tattooed once and retired. I never repeat a custom piece.</p>
         </div>
+        {empty ? (
+          <div className="soon">
+            <h3>New work coming soon</h3>
+            <p>Fresh pieces are on their way. Until then, see my latest work on <a href={instagram.url} target="_blank" rel="noopener noreferrer">Instagram {instagram.handle}</a>.</p>
+          </div>
+        ) : (
+        <>
         <div className="filters" role="group" aria-label="Filter designs by style">
           <button type="button" className={filter === "all" ? "on" : ""} aria-pressed={filter === "all"} onClick={() => setFilter("all")}>All</button>
           {STYLES.map((s) => (
@@ -72,11 +82,13 @@ export default function Gallery() {
               </figcaption>
             </figure>
           ))}
-          {items.length === 0 && <p className="empty">New pieces in this style are on Instagram.</p>}
+          {loaded && items.length === 0 && <p className="empty">New pieces in this style are on Instagram.</p>}
         </div>
         <div className="center">
           <a className="btn ghost" href="/gallery/">See the full gallery</a>
         </div>
+        </>
+        )}
       </div>
     </section>
   );

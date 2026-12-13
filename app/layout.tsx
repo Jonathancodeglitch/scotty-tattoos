@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import { LOCATION, MIN_PRICE_NGN, SITE_URL, SOCIALS, WHATSAPP_DISPLAY } from "@/lib/site";
+import { SettingsProvider } from "@/lib/useSettings";
 import "./globals.css";
 
 const inter = localFont({ src: "./fonts/inter.woff2", weight: "400 600", variable: "--font-inter", display: "swap" });
@@ -46,7 +47,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${inter.variable} ${oswald.variable} ${blackletter.variable}`}>
       <body id="top">
-        {children}
+        <SettingsProvider>{children}</SettingsProvider>
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       </body>
     </html>

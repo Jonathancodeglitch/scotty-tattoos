@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { STYLES, type StyleKey } from "@/lib/content";
-import { SOCIALS } from "@/lib/site";
+import { useSettings } from "@/lib/useSettings";
 import { useDesigns, type ShowItem } from "@/lib/useDesigns";
 import BookButton from "./BookButton";
 import Sketch from "./Sketch";
@@ -47,6 +47,7 @@ function Media({ g, i, onDuration }: { g: ShowItem; i: number; onDuration?: (s: 
 /** The full gallery page: bento grid or list, filter by type and style, search, tap to open full screen. */
 export default function GalleryPage() {
   const { items: all, loaded } = useDesigns();
+  const SOCIALS = useSettings().socials;
   const [kind, setKind] = useState<Kind>("all");
   const [style, setStyle] = useState<StyleKey | "all">("all");
   const [q, setQ] = useState("");
